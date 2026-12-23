@@ -3,29 +3,34 @@ import type { WebMCP as ImportedWebMCP } from './index.js';
 
 test('exposes WebMCP as both an ambient and exported namespace', () => {
     expectTypeOf<Document['modelContext']>().toEqualTypeOf<WebMCP.ModelContext | undefined>();
+    expectTypeOf<Window['toolManager']>().toEqualTypeOf<WebMCP.ToolManager | undefined>();
     expectTypeOf<ImportedWebMCP.ModelContext>().toEqualTypeOf<WebMCP.ModelContext>();
+    expectTypeOf<ImportedWebMCP.ToolManager>().toEqualTypeOf<WebMCP.ToolManager>();
 });
 
 test('infers an inline object schema', () => {
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'search',
-        description: 'Searches the page.',
-        inputSchema: {
-            type: 'object',
-            properties: {
-                query: { type: 'string' },
-                limit: { type: 'integer' },
-                tags: { type: 'array', items: { type: 'string' } },
-                filters: {
-                    type: 'object',
-                    properties: { exact: { type: 'boolean' } },
-                    required: ['exact'],
+        naturalLanguageProperties: {
+            description: 'Searches the page.',
+            inputSchema: {
+                type: 'object',
+                properties: {
+                    query: { type: 'string' },
+                    limit: { type: 'integer' },
+                    tags: { type: 'array', items: { type: 'string' } },
+                    filters: {
+                        type: 'object',
+                        properties: { exact: { type: 'boolean' } },
+                        required: ['exact'],
+                    },
+                    mode: { enum: ['fast', 'full'] },
+                    version: { const: 1 },
+                    nothing: { type: 'null' },
                 },
-                mode: { enum: ['fast', 'full'] },
-                version: { const: 1 },
-                nothing: { type: 'null' },
+                required: ['query', 'tags'],
             },
-            required: ['query', 'tags'],
+            outputSchema: {},
         },
         execute: (input, options) => {
             expectTypeOf(input).toEqualTypeOf<{
@@ -43,10 +48,13 @@ test('infers an inline object schema', () => {
 });
 
 test('infers a top-level array schema', () => {
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'sum',
-        description: 'Sums an array.',
-        inputSchema: { type: 'array', items: { type: 'number' } },
+        naturalLanguageProperties: {
+            description: 'Sums an array.',
+            inputSchema: { type: 'array', items: { type: 'number' } },
+            outputSchema: {},
+        },
         execute: (input) => expectTypeOf(input).toEqualTypeOf<number[]>(),
     });
 });
@@ -63,10 +71,13 @@ interface RuntimeSchema {
 declare const runtimeSchema: RuntimeSchema;
 
 test('leaves fields optional when runtime required tuples differ', () => {
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'runtime-required',
-        description: 'Does not merge alternative required tuples.',
-        inputSchema: runtimeSchema,
+        naturalLanguageProperties: {
+            description: 'Does not merge alternative required tuples.',
+            inputSchema: runtimeSchema,
+            outputSchema: {},
+        },
         execute: (input) => expectTypeOf(input).toEqualTypeOf<{ query?: string }>(),
     });
 });
@@ -74,43 +85,50 @@ test('leaves fields optional when runtime required tuples differ', () => {
 declare const runtimeRequiredKey: 'query' | 'limit';
 
 test('leaves fields optional when a required key is selected at runtime', () => {
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'runtime-required-key',
-        description: 'Does not require every possible runtime key.',
-        inputSchema: {
-            type: 'object',
-            properties: {
-                query: { type: 'string' },
-                limit: { type: 'integer' },
+        naturalLanguageProperties: {
+            description: 'Does not require every possible runtime key.',
+            inputSchema: {
+                type: 'object',
+                properties: {
+                    query: { type: 'string' },
+                    limit: { type: 'integer' },
+                },
+                required: [runtimeRequiredKey],
             },
-            required: [runtimeRequiredKey],
+            outputSchema: {},
         },
         execute: (input) => expectTypeOf(input).toEqualTypeOf<{ query?: string; limit?: number }>(),
     });
 });
 
 declare const widenedSchema: object;
-declare const prebuiltTool: WebMCP.ModelContextTool;
+declare const prebuiltTool: WebMCP.ToolManagerTool;
 
 test('keeps the fallback for widened schemas and prebuilt tools', () => {
     const tool = {
         name: 'prebuilt',
-        description: 'Keeps the existing ModelContextTool contract.',
-        inputSchema: widenedSchema,
-        outputSchema: widenedSchema,
+        naturalLanguageProperties: {
+            description: 'Keeps the ToolManagerTool contract.',
+            inputSchema: widenedSchema,
+            outputSchema: widenedSchema,
+        },
         execute: (input) => {
             expectTypeOf(input).toEqualTypeOf<Record<string, unknown>>();
             return 'anything';
         },
-    } satisfies WebMCP.ModelContextTool;
+    } satisfies WebMCP.ToolManagerTool;
 
-    void document.modelContext?.registerTool(tool);
-    void document.modelContext?.registerTool(prebuiltTool);
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool(tool);
+    void window.toolManager?.registerTool(prebuiltTool);
+    void window.toolManager?.registerTool({
         name: 'widened',
-        description: 'Does not infer from widened schemas.',
-        inputSchema: widenedSchema,
-        outputSchema: widenedSchema,
+        naturalLanguageProperties: {
+            description: 'Does not infer from widened schemas.',
+            inputSchema: widenedSchema,
+            outputSchema: widenedSchema,
+        },
         execute: (input) => {
             expectTypeOf(input).toEqualTypeOf<Record<string, unknown>>();
             return 'anything';
@@ -130,39 +148,100 @@ type SearchResultsSchema = {
 };
 
 test('exposes a named inferred tool type', () => {
-    expectTypeOf<WebMCP.ModelContextToolFromSchema<SearchSchema>['execute']>()
+    expectTypeOf<WebMCP.ToolManagerToolFromSchema<SearchSchema>['execute']>()
         .parameter(0)
         .toEqualTypeOf<{ query: string }>();
-    expectTypeOf<WebMCP.ModelContextToolFromSchema<SearchSchema, SearchResultsSchema>['execute']>()
+    expectTypeOf<WebMCP.ToolManagerToolFromSchema<SearchSchema, SearchResultsSchema>['execute']>()
         .returns
         .toEqualTypeOf<WebMCP.MaybePromise<string[]>>();
 });
 
 test('uses an object fallback for a null schema', () => {
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'null-schema',
-        description: 'Falls back to an object input.',
-        inputSchema: { type: 'null' },
+        naturalLanguageProperties: {
+            description: 'Falls back to an object input.',
+            inputSchema: { type: 'null' },
+            outputSchema: {},
+        },
         execute: (input) => expectTypeOf(input).toEqualTypeOf<Record<string, unknown>>(),
     });
 });
 
-test('accepts a tool without an input schema', () => {
-    void document.modelContext?.registerTool({
-        name: 'schema-less',
-        description: 'Does not define input parameters.',
-        execute: (input) => expectTypeOf(input).toEqualTypeOf<Record<string, unknown>>(),
+test('accepts a tool without natural language properties', () => {
+    void window.toolManager?.registerTool({
+        name: 'internal',
+        execute: (input) => {
+            expectTypeOf(input).toEqualTypeOf<Record<string, unknown>>();
+            return 'anything';
+        },
+    });
+
+    expectTypeOf<WebMCP.ToolManagerTool>().toEqualTypeOf<{
+        name: string;
+        naturalLanguageProperties?: WebMCP.NaturalLanguageProperties;
+        execute: WebMCP.ToolExecuteCallback;
+    }>();
+});
+
+test('requires a description and both schemas in natural language properties', () => {
+    expectTypeOf<WebMCP.NaturalLanguageProperties>().toEqualTypeOf<{
+        title?: string;
+        description: string;
+        inputSchema: object;
+        outputSchema: object;
+        annotations?: WebMCP.ToolAnnotations;
+    }>();
+
+    void window.toolManager?.registerTool({
+        name: 'missing-input-schema',
+        // @ts-expect-error inputSchema is required.
+        naturalLanguageProperties: {
+            description: 'Has no input schema.',
+            outputSchema: { type: 'object' },
+        },
+        execute: () => ({}),
+    });
+
+    void window.toolManager?.registerTool({
+        name: 'missing-output-schema',
+        // @ts-expect-error outputSchema is required.
+        naturalLanguageProperties: {
+            description: 'Has no output schema.',
+            inputSchema: { type: 'object' },
+        },
+        execute: () => {},
+    });
+
+    void window.toolManager?.registerTool({
+        name: 'missing-description',
+        // @ts-expect-error description is required.
+        naturalLanguageProperties: {
+            inputSchema: { type: 'object' },
+            outputSchema: { type: 'object' },
+        },
+        execute: () => ({}),
+    });
+
+    void window.toolManager?.registerTool({
+        name: 'top-level-description',
+        // @ts-expect-error description belongs in naturalLanguageProperties.
+        description: 'Not a ToolManagerTool member.',
+        execute: () => {},
     });
 });
 
 test('rejects a callback that disagrees with its schema', () => {
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'mismatch',
-        description: 'Must match its schema.',
-        inputSchema: {
-            type: 'object',
-            properties: { query: { type: 'string' } },
-            required: ['query'],
+        naturalLanguageProperties: {
+            description: 'Must match its schema.',
+            inputSchema: {
+                type: 'object',
+                properties: { query: { type: 'string' } },
+                required: ['query'],
+            },
+            outputSchema: {},
         },
         // @ts-expect-error query is a string in inputSchema.
         execute: (input: { query: number }) => input.query,
@@ -170,14 +249,18 @@ test('rejects a callback that disagrees with its schema', () => {
 });
 
 test('supports tool annotations', () => {
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'annotated-tool',
-        description: 'Defines all tool annotations.',
-        annotations: {
-            readOnlyHint: true,
-            untrustedContentHint: false,
-            consequentialHint: false,
-            debugging: false,
+        naturalLanguageProperties: {
+            description: 'Defines all tool annotations.',
+            inputSchema: {},
+            outputSchema: {},
+            annotations: {
+                readOnlyHint: true,
+                untrustedContentHint: false,
+                consequentialHint: false,
+                debugging: false,
+            },
         },
         execute: () => {},
     });
@@ -188,21 +271,23 @@ test('supports tool annotations', () => {
         consequentialHint?: boolean;
         debugging?: boolean;
     }>();
-    expectTypeOf<WebMCP.ModelContextTool['annotations']>().toEqualTypeOf<WebMCP.ToolAnnotations | undefined>();
     expectTypeOf<WebMCP.Tool['annotations']>().toEqualTypeOf<WebMCP.ToolAnnotations | null>();
 });
 
 test('infers execute output from an output schema', () => {
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'output-only',
-        description: 'Infers the return type from the output schema.',
-        outputSchema: {
-            type: 'object',
-            properties: {
-                total: { type: 'number' },
-                currency: { enum: ['EUR', 'USD'] },
+        naturalLanguageProperties: {
+            description: 'Infers the return type from the output schema.',
+            inputSchema: {},
+            outputSchema: {
+                type: 'object',
+                properties: {
+                    total: { type: 'number' },
+                    currency: { enum: ['EUR', 'USD'] },
+                },
+                required: ['total'],
             },
-            required: ['total'],
         },
         execute: (input) => {
             expectTypeOf(input).toEqualTypeOf<Record<string, unknown>>();
@@ -210,17 +295,19 @@ test('infers execute output from an output schema', () => {
         },
     });
 
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'input-and-output',
-        description: 'Infers both input and output.',
-        inputSchema: {
-            type: 'object',
-            properties: { query: { type: 'string' } },
-            required: ['query'],
-        },
-        outputSchema: {
-            type: 'object',
-            properties: { results: { type: 'array', items: { type: 'string' } } },
+        naturalLanguageProperties: {
+            description: 'Infers both input and output.',
+            inputSchema: {
+                type: 'object',
+                properties: { query: { type: 'string' } },
+                required: ['query'],
+            },
+            outputSchema: {
+                type: 'object',
+                properties: { results: { type: 'array', items: { type: 'string' } } },
+            },
         },
         execute: (input) => {
             expectTypeOf(input).toEqualTypeOf<{ query: string }>();
@@ -228,70 +315,91 @@ test('infers execute output from an output schema', () => {
         },
     });
 
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'async-output',
-        description: 'Accepts an async execute callback.',
-        outputSchema: { type: 'array', items: { type: 'string' } },
+        naturalLanguageProperties: {
+            description: 'Accepts an async execute callback.',
+            inputSchema: {},
+            outputSchema: { type: 'array', items: { type: 'string' } },
+        },
         execute: async () => ['a', 'b'],
     });
 
-    expectTypeOf<WebMCP.ModelContextTool['outputSchema']>().toEqualTypeOf<object | undefined>();
     expectTypeOf<WebMCP.Tool['outputSchema']>().toEqualTypeOf<object | null>();
 });
 
 test('rejects an invalid output schema or a return value that disagrees with it', () => {
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'invalid-output-schema',
-        description: 'Output schema must be an object.',
-        // @ts-expect-error outputSchema must be an object.
-        outputSchema: '',
+        naturalLanguageProperties: {
+            description: 'Output schema must be an object.',
+            inputSchema: {},
+            // @ts-expect-error outputSchema must be an object.
+            outputSchema: '',
+        },
         execute: () => {},
     });
 
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'output-mismatch',
-        description: 'Must return a value matching its output schema.',
-        outputSchema: {
-            type: 'object',
-            properties: { total: { type: 'number' } },
-            required: ['total'],
+        naturalLanguageProperties: {
+            description: 'Must return a value matching its output schema.',
+            inputSchema: {},
+            outputSchema: {
+                type: 'object',
+                properties: { total: { type: 'number' } },
+                required: ['total'],
+            },
         },
         // @ts-expect-error total is a number in outputSchema.
         execute: () => ({ total: 'many' }),
     });
 
-    void document.modelContext?.registerTool({
+    void window.toolManager?.registerTool({
         name: 'output-missing',
-        description: 'Must return the required output properties.',
-        inputSchema: {
-            type: 'object',
-            properties: { query: { type: 'string' } },
-        },
-        outputSchema: {
-            type: 'object',
-            properties: { total: { type: 'number' } },
-            required: ['total'],
+        naturalLanguageProperties: {
+            description: 'Must return the required output properties.',
+            inputSchema: {
+                type: 'object',
+                properties: { query: { type: 'string' } },
+            },
+            outputSchema: {
+                type: 'object',
+                properties: { total: { type: 'number' } },
+                required: ['total'],
+            },
         },
         // @ts-expect-error total is required in outputSchema.
         execute: async () => ({}),
     });
 });
 
+test('supports registration options', () => {
+    void window.toolManager?.registerTool(prebuiltTool, {
+        exposedTo: ['https://example.com'],
+        signal: new AbortController().signal,
+    });
+
+    expectTypeOf<WebMCP.ToolManagerRegisterToolOptions>().toEqualTypeOf<{
+        exposedTo?: string[];
+        signal?: AbortSignal;
+    }>();
+});
+
 test('supports waitForToolsUntil', () => {
-    if (document.modelContext) {
-        const toolRegistered = document.modelContext.registerTool({
+    if (window.toolManager) {
+        const toolRegistered = window.toolManager.registerTool({
             name: 'async-tool',
-            description: 'Registered asynchronously.',
             execute: async () => 'ok',
         });
 
-        expectTypeOf(document.modelContext.waitForToolsUntil(toolRegistered)).toEqualTypeOf<void>();
-        document.modelContext.waitForToolsUntil(Promise.resolve(42));
+        expectTypeOf(window.toolManager.waitForToolsUntil(toolRegistered)).toEqualTypeOf<void>();
+        window.toolManager.waitForToolsUntil(Promise.resolve(42));
 
         // @ts-expect-error promise is required.
-        document.modelContext.waitForToolsUntil();
+        window.toolManager.waitForToolsUntil();
         // @ts-expect-error promise must be a Promise.
-        document.modelContext.waitForToolsUntil('invalid');
+        window.toolManager.waitForToolsUntil('invalid');
     }
 });
 
@@ -320,56 +428,51 @@ test('exposes discovered tools as read-only Tool objects', async () => {
     expectTypeOf<WebMCP.RegisteredTool>().toEqualTypeOf<WebMCP.Tool>();
 });
 
-test('supports executeTool', async () => {
+test('supports Tool.execute', async () => {
     const controller = new AbortController();
 
-    if (document.modelContext) {
-        const result = await document.modelContext.executeTool(tool);
-        expectTypeOf(result).toEqualTypeOf<string>();
+    const result = await tool.execute();
+    expectTypeOf(result).toEqualTypeOf<string>();
 
-        await document.modelContext.executeTool(tool, { query: 'test' });
-        await document.modelContext.executeTool(tool, [1, 2, 3]);
-        await document.modelContext.executeTool(tool, {}, { signal: controller.signal });
+    await tool.execute({ query: 'test' });
+    await tool.execute([1, 2, 3]);
+    await tool.execute({}, { signal: controller.signal });
 
-        // @ts-expect-error inputObject must be an object.
-        await document.modelContext.executeTool(tool, 'invalid');
-        // @ts-expect-error inputObject must be an object.
-        await document.modelContext.executeTool(tool, 123);
-    }
+    // @ts-expect-error inputObject must be an object.
+    await tool.execute('invalid');
+    // @ts-expect-error inputObject must be an object.
+    await tool.execute(123);
+    // @ts-expect-error signal must be an AbortSignal.
+    await tool.execute({}, { signal: controller });
 
-    expectTypeOf<WebMCP.ModelContextExecuteToolOptions>().toEqualTypeOf<{
+    expectTypeOf<WebMCP.ToolExecuteOptions>().toEqualTypeOf<{
         signal?: AbortSignal;
     }>();
 });
 
-test('supports the toolchange, toolactivated, and toolcancel events', () => {
-    document.modelContext?.addEventListener('toolchange', (event) => {
-        expectTypeOf(event).toEqualTypeOf<Event>();
-    });
-
-    document.modelContext?.addEventListener('toolactivated', (event) => {
+test('supports the toolactivated and toolcancel events on ToolManager', () => {
+    window.toolManager?.addEventListener('toolactivated', (event) => {
         expectTypeOf(event).toEqualTypeOf<ToolActivatedEvent>();
         expectTypeOf(event.toolName).toEqualTypeOf<string>();
     });
 
-    document.modelContext?.addEventListener('toolcancel', (event) => {
+    window.toolManager?.addEventListener('toolcancel', (event) => {
         expectTypeOf(event).toEqualTypeOf<ToolCancelEvent>();
         expectTypeOf(event.toolName).toEqualTypeOf<string>();
     });
 
-    if (document.modelContext) {
-        document.modelContext.ontoolchange = (event) => {
-            expectTypeOf(event).toEqualTypeOf<Event>();
-        };
-        document.modelContext.ontoolactivated = (event) => {
+    if (window.toolManager) {
+        window.toolManager.ontoolactivated = (event) => {
             expectTypeOf(event).toEqualTypeOf<ToolActivatedEvent>();
         };
-        document.modelContext.ontoolcancel = (event) => {
+        window.toolManager.ontoolcancel = (event) => {
             expectTypeOf(event).toEqualTypeOf<ToolCancelEvent>();
         };
-        document.modelContext.ontoolchange = null;
-        document.modelContext.ontoolactivated = null;
-        document.modelContext.ontoolcancel = null;
+        window.toolManager.ontoolactivated = null;
+        window.toolManager.ontoolcancel = null;
+
+        // @ts-expect-error toolchange is dispatched at ModelContext, not ToolManager.
+        window.toolManager.ontoolchange = null;
     }
 
     expectTypeOf(new ToolActivatedEvent('toolactivated')).toEqualTypeOf<ToolActivatedEvent>();
@@ -385,4 +488,56 @@ test('supports the toolchange, toolactivated, and toolcancel events', () => {
     expectTypeOf<WebMCP.ToolCancelEventInit>().toEqualTypeOf<ToolCancelEventInit>();
     expectTypeOf<ToolActivatedEventInit['toolName']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<ToolCancelEventInit['toolName']>().toEqualTypeOf<string | undefined>();
+});
+
+test('supports the toolchange event on ModelContext', () => {
+    document.modelContext?.addEventListener('toolchange', (event) => {
+        expectTypeOf(event).toEqualTypeOf<Event>();
+    });
+
+    if (document.modelContext) {
+        document.modelContext.ontoolchange = (event) => {
+            expectTypeOf(event).toEqualTypeOf<Event>();
+        };
+        document.modelContext.ontoolchange = null;
+    }
+});
+
+declare const deprecatedTool: WebMCP.ModelContextTool;
+
+test('keeps the deprecated ModelContext members optional', async () => {
+    // Kept for browsers that do not ship window.toolManager and Tool.execute() yet.
+    expectTypeOf<{}>().toExtend<Pick<
+        WebMCP.ModelContext,
+        'registerTool' | 'waitForToolsUntil' | 'executeTool' | 'ontoolactivated' | 'ontoolcancel'
+    >>();
+
+    const context = document.modelContext;
+    if (context) {
+        void context.registerTool?.({
+            name: 'deprecated',
+            description: 'Registered on ModelContext.',
+            inputSchema: {
+                type: 'object',
+                properties: { query: { type: 'string' } },
+                required: ['query'],
+            },
+            execute: (input) => expectTypeOf(input).toEqualTypeOf<{ query: string }>(),
+        });
+        void context.registerTool?.(deprecatedTool, { exposedTo: ['https://example.com'] });
+        context.waitForToolsUntil?.(Promise.resolve());
+
+        const result = await context.executeTool?.(tool, {}, { signal: new AbortController().signal });
+        expectTypeOf(result).toEqualTypeOf<string | undefined>();
+
+        context.addEventListener('toolactivated', (event) => {
+            expectTypeOf(event).toEqualTypeOf<ToolActivatedEvent>();
+        });
+        context.ontoolcancel = (event) => {
+            expectTypeOf(event).toEqualTypeOf<ToolCancelEvent>();
+        };
+    }
+
+    expectTypeOf<WebMCP.ModelContextRegisterToolOptions>().toEqualTypeOf<WebMCP.ToolManagerRegisterToolOptions>();
+    expectTypeOf<WebMCP.ModelContextExecuteToolOptions>().toEqualTypeOf<WebMCP.ToolExecuteOptions>();
 });

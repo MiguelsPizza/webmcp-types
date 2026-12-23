@@ -73,18 +73,20 @@ When `inputSchema` and `outputSchema` are written inline, `registerTool()` infer
 `execute`'s input and checks its return value against the output schema:
 
 ```ts
-document.modelContext?.registerTool({
+window.toolManager?.registerTool({
   name: "search",
-  description: "Searches the catalog.",
-  inputSchema: {
-    type: "object",
-    properties: { query: { type: "string" }, limit: { type: "integer" } },
-    required: ["query"],
-  },
-  outputSchema: {
-    type: "object",
-    properties: { results: { type: "array", items: { type: "string" } } },
-    required: ["results"],
+  naturalLanguageProperties: {
+    description: "Searches the catalog.",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string" }, limit: { type: "integer" } },
+      required: ["query"],
+    },
+    outputSchema: {
+      type: "object",
+      properties: { results: { type: "array", items: { type: "string" } } },
+      required: ["results"],
+    },
   },
   // input: { query: string; limit?: number }
   // return type: { results: string[] } (or a Promise of it)
@@ -92,8 +94,8 @@ document.modelContext?.registerTool({
 });
 ```
 
-Tools without schemas, or whose schemas are typed as a plain `object`, fall back to a
-`Record<string, unknown>` input and an `unknown` return type.
+Tools without `naturalLanguageProperties`, or whose schemas are typed as a plain `object`, fall
+back to a `Record<string, unknown>` input and an `unknown` return type.
 
 > [!NOTE]
 > If `execute` declares no parameters (e.g. `() => ({ status: "ok" })`), TypeScript checks it before

@@ -100,7 +100,80 @@ namespace WebMCP {
     }
 
     /**
+     * Properties that describe a tool in natural language, for agents.
+     */
+    interface NaturalLanguageProperties {
+        /**
+         * A human-readable title for the tool.
+         */
+        title?: string;
+        /**
+         * Natural-language description of what the tool does.
+         */
+        description: string;
+        /**
+         * A JSON Schema describing the tool's input parameters.
+         */
+        inputSchema: object;
+        /**
+         * A JSON Schema describing the expected output structure for the tool.
+         * Tool output is expected to conform to the provided schema, and agents may reject outputs that do not validate.
+         */
+        outputSchema: object;
+        /**
+         * Metadata about the tool's behavior.
+         */
+        annotations?: ToolAnnotations;
+    }
+
+    /**
+     * Describes a tool to be registered with `ToolManager.registerTool()`.
+     */
+    interface ToolManagerTool {
+        /**
+         * The name of the tool. Must be 1-128 characters, ASCII alphanumeric, '_', '-', or '.'.
+         */
+        name: string;
+        /**
+         * Properties that describe the tool in natural language, for agents.
+         * Only tools with natural language properties are exposed to the browser agent.
+         */
+        naturalLanguageProperties?: NaturalLanguageProperties;
+        /**
+         * The function to execute when the tool is called.
+         */
+        execute: ToolExecuteCallback;
+    }
+
+    /** A tool whose execute input and output are inferred from the input and output schemas of its natural language properties. */
+    type ToolManagerToolFromSchema<TInputSchema extends object = object, TOutputSchema extends object = object> = Omit<ToolManagerTool, "naturalLanguageProperties" | "execute"> & {
+        naturalLanguageProperties?: Omit<NaturalLanguageProperties, "inputSchema" | "outputSchema"> & {
+            inputSchema: TInputSchema;
+            outputSchema: TOutputSchema;
+        };
+        execute: InferredToolExecuteCallback<InferToolInput<TInputSchema>, InferJsonSchema<TOutputSchema>>;
+    };
+
+    /**
+     * Options for registering a tool with `ToolManager.registerTool()`.
+     */
+    interface ToolManagerRegisterToolOptions {
+        /**
+         * An array of origins that control which documents this tool is exposed to, in the current document's tree.
+         * An empty list only exposes the tool to same-origin documents.
+         * @default []
+         */
+        exposedTo?: string[];
+        /**
+         * An AbortSignal that unregisters the tool when aborted.
+         */
+        signal?: AbortSignal;
+    }
+
+    // TODO: Remove the four deprecated types below once Chrome ships `window.toolManager` and `Tool.execute()` in the stable channel.
+    /**
      * Describes a tool to be registered with the model context.
+     * @deprecated Use `ToolManagerTool` instead.
      */
     interface ModelContextTool {
         /**
@@ -134,7 +207,10 @@ namespace WebMCP {
         annotations?: ToolAnnotations;
     }
 
-    /** A tool whose execute input and output are inferred from its input and output schemas. */
+    /**
+     * A tool whose execute input and output are inferred from its input and output schemas.
+     * @deprecated Use `ToolManagerToolFromSchema` instead.
+     */
     type ModelContextToolFromSchema<TInputSchema extends object = object, TOutputSchema extends object = object> = Omit<ModelContextTool, "inputSchema" | "outputSchema" | "execute"> & {
         inputSchema?: TInputSchema;
         outputSchema?: TOutputSchema;
@@ -142,18 +218,14 @@ namespace WebMCP {
     };
 
     /**
-     * Options for registering a tool.
+     * @deprecated Use `ToolManagerRegisterToolOptions` instead.
      */
-    interface ModelContextRegisterToolOptions {
-        /**
-         * An AbortSignal that can be used to unregister the tool.
-         */
-        signal?: AbortSignal;
-        /**
-         * A list of origins that are allowed to call this tool.
-         */
-        exposedTo?: string[];
-    }
+    type ModelContextRegisterToolOptions = ToolManagerRegisterToolOptions;
+
+    /**
+     * @deprecated Use `ToolExecuteOptions` instead.
+     */
+    type ModelContextExecuteToolOptions = ToolExecuteOptions;
 
     /**
      * Options for querying registered tools.
@@ -168,7 +240,7 @@ namespace WebMCP {
     /**
      * Options for executing a tool.
      */
-    interface ModelContextExecuteToolOptions {
+    interface ToolExecuteOptions {
         /**
          * An AbortSignal that can be used to cancel the execution of the tool.
          */
@@ -177,32 +249,32 @@ namespace WebMCP {
 
     /**
      * Represents a tool that has been registered and exposed to a document for execution.
-     * It is obtained by `getTools()`, and executed with `executeTool()`.
+     * It is obtained by `getTools()`, and executed with `execute()`.
      * A `Tool` is a snapshot of the tool at the time `getTools()` discovered it, and identifies that specific registration of the tool:
      * if that tool is unregistered, executing the `Tool` fails, even if a new tool is later registered under the same name.
      */
     interface Tool {
         /**
-         * The name of the tool. It is the same value provided at tool registration, via `ModelContextTool.name`.
+         * The name of the tool. It is the same value provided at tool registration, via `ToolManagerTool.name`.
          */
         readonly name: string;
         /**
-         * A human-readable label for the tool. It is the same value provided at tool registration, via `ModelContextTool.title`.
+         * A human-readable label for the tool. It is the same value provided at tool registration, via `NaturalLanguageProperties.title`, or the empty string if the tool was registered without one.
          */
         readonly title: string;
         /**
-         * Natural-language description of what the tool does.
+         * Natural-language description of what the tool does, or the empty string if the tool was registered without `naturalLanguageProperties`.
          */
         readonly description: string;
         /**
-         * A JSON Schema object describing the expected input parameters for the tool, or `null` if the tool was registered without one.
-         * It is a deep copy of the schema provided at tool registration, via `ModelContextTool.inputSchema`.
+         * A JSON Schema object describing the expected input parameters for the tool, or `null` if the tool was registered without `naturalLanguageProperties`.
+         * It is a deep copy of the schema provided at tool registration, via `NaturalLanguageProperties.inputSchema`.
          */
         readonly inputSchema: object | null;
         /**
-         * A JSON Schema object describing the expected output structure for the tool, or `null` if the tool was registered without one.
+         * A JSON Schema object describing the expected output structure for the tool, or `null` if the tool was registered without `naturalLanguageProperties`.
          * Tool output is expected to conform to the provided schema, and agents may reject outputs that do not validate.
-         * It is a deep copy of the schema provided at tool registration, via `ModelContextTool.outputSchema`.
+         * It is a deep copy of the schema provided at tool registration, via `NaturalLanguageProperties.outputSchema`.
          */
         readonly outputSchema: object | null;
         /**
@@ -220,9 +292,16 @@ namespace WebMCP {
          */
         readonly origin: string;
         /**
-         * Metadata about the tool's behavior, matching `ModelContextTool.annotations`, or `null` if the tool was registered without any.
+         * Metadata about the tool's behavior, matching `NaturalLanguageProperties.annotations`, or `null` if the tool was registered without any.
          */
         readonly annotations: ToolAnnotations | null;
+        /**
+         * Executes the tool on the document it was registered on.
+         * @param inputObject The input parameters for the tool.
+         * @param options Execution options.
+         * @returns A promise that resolves with the stringified result of the tool's execution.
+         */
+        execute(inputObject?: object, options?: ToolExecuteOptions): Promise<string>;
     }
 
     /**
@@ -237,7 +316,7 @@ namespace WebMCP {
     type ToolActivatedEventInit = globalThis.ToolActivatedEventInit;
 
     /**
-     * Event dispatched at a `ModelContext` when the execution of a tool begins.
+     * Event dispatched at a `ToolManager` when the execution of a tool begins.
      */
     type ToolActivatedEvent = globalThis.ToolActivatedEvent;
 
@@ -247,9 +326,54 @@ namespace WebMCP {
     type ToolCancelEventInit = globalThis.ToolCancelEventInit;
 
     /**
-     * Event dispatched at a `ModelContext` when the execution of a tool is cancelled.
+     * Event dispatched at a `ToolManager` when the execution of a tool is cancelled.
      */
     type ToolCancelEvent = globalThis.ToolCancelEvent;
+
+    interface ToolManagerEventMap {
+        "toolactivated": ToolActivatedEvent;
+        "toolcancel": ToolCancelEvent;
+    }
+
+    /**
+     * The ToolManager interface provides methods for registering tools. It is obtained from `window.toolManager`.
+     */
+    interface ToolManager extends EventTarget {
+        /**
+         * Registers a new tool and infers its execute input and output from the input and output schemas of its natural language properties.
+         * Tools without natural language properties, or with widened `object` schemas, fall back to `Record<string, unknown>` input and `unknown` output.
+         *
+         * Note: when execute declares no parameters (e.g. `() => ({ status: "ok" })`), TypeScript checks it before
+         * inferring the output schema, so returned `enum`/`const` literals are widened (e.g. to `string`) and rejected.
+         * Declaring the input parameter (e.g. `(input) => ...`) avoids this.
+         * @param tool The tool definition.
+         * @param options Registration options.
+         */
+        registerTool<const TInputSchema extends object = object, const TOutputSchema extends object = object>(tool: ToolManagerToolFromSchema<TInputSchema, TOutputSchema>, options?: ToolManagerRegisterToolOptions): Promise<void>;
+        /**
+         * Signals that the document is asynchronously registering or updating its tools, and that tool
+         * consumers should wait until `promise` settles (or a timeout elapses) before reading the document's tools.
+         * Each call keeps the document's tools not ready until its `promise` settles or its timeout elapses, whichever comes first;
+         * the document's tools are considered ready once every call has finished this way.
+         * @param promise A promise that settles once the document's tools are ready.
+         * @throws {DOMException} `InvalidStateError` if the document is not fully active.
+         * @throws {DOMException} `NotAllowedError` if the document is not allowed to use the "tools" feature.
+         */
+        waitForToolsUntil(promise: Promise<any>): void;
+        /**
+         * Event handler for the toolactivated event.
+         */
+        ontoolactivated: ((this: ToolManager, ev: ToolActivatedEvent) => any) | null;
+        /**
+         * Event handler for the toolcancel event.
+         */
+        ontoolcancel: ((this: ToolManager, ev: ToolCancelEvent) => any) | null;
+
+        addEventListener<K extends keyof ToolManagerEventMap>(type: K, listener: (this: ToolManager, ev: ToolManagerEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
+        addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+        removeEventListener<K extends keyof ToolManagerEventMap>(type: K, listener: (this: ToolManager, ev: ToolManagerEventMap[K]) => any, options?: boolean | EventListenerOptions): void;
+        removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void;
+    }
 
     interface ModelContextEventMap {
         "toolchange": Event;
@@ -258,53 +382,40 @@ namespace WebMCP {
     }
 
     /**
-     * The ModelContext interface provides methods for registering tools.
+     * The ModelContext interface provides methods for discovering tools.
      */
     interface ModelContext extends EventTarget {
-        /**
-         * Registers a new tool and infers its execute input and output from its input and output schemas.
-         * Tools without schemas, or with widened `object` schemas, fall back to `Record<string, unknown>` input and `unknown` output.
-         *
-         * Note: when execute declares no parameters (e.g. `() => ({ status: "ok" })`), TypeScript checks it before
-         * inferring the output schema, so returned `enum`/`const` literals are widened (e.g. to `string`) and rejected.
-         * Declaring the input parameter (e.g. `(input) => ...`) avoids this.
-         * @param tool The tool definition.
-         * @param options Registration options.
-         */
-        registerTool<const TInputSchema extends object = object, const TOutputSchema extends object = object>(tool: ModelContextToolFromSchema<TInputSchema, TOutputSchema>, options?: ModelContextRegisterToolOptions): Promise<void>;
-        /**
-         * Signals that the document is asynchronously registering or updating its tools, and that tool
-         * consumers should wait until `promise` settles (or a timeout elapses) before reading the document's tools.
-         * Multiple promises can be registered; the document's tools are considered ready once all registered promises have settled.
-         * @param promise A promise that settles once the document's tools are ready.
-         * @throws {DOMException} `InvalidStateError` if the document is not fully active.
-         * @throws {DOMException} `NotAllowedError` if the document is not allowed to use the "tools" feature.
-         */
-        waitForToolsUntil(promise: Promise<any>): void;
         /**
          * Returns a list of registered tools exposed to this document.
          * @param options Filtering options.
          */
         getTools(options?: ModelContextGetToolOptions): Promise<Tool[]>;
         /**
-         * Executes a tool on the document it was registered on.
-         * @param tool The tool to execute, as returned by `getTools()`.
-         * @param inputObject The input parameters for the tool.
-         * @param options Execution options.
-         */
-        executeTool(tool: Tool, inputObject?: object, options?: ModelContextExecuteToolOptions): Promise<string>;
-        /**
          * Event handler for the toolchange event.
          */
         ontoolchange: ((this: ModelContext, ev: Event) => any) | null;
+
+        // TODO: Remove the deprecated members below, and their `ModelContextEventMap` entries, once Chrome ships `window.toolManager` and `Tool.execute()` in the stable channel.
         /**
-         * Event handler for the toolactivated event.
+         * @deprecated Use `window.toolManager.registerTool()` instead.
          */
-        ontoolactivated: ((this: ModelContext, ev: ToolActivatedEvent) => any) | null;
+        registerTool?<const TInputSchema extends object = object, const TOutputSchema extends object = object>(tool: ModelContextToolFromSchema<TInputSchema, TOutputSchema>, options?: ModelContextRegisterToolOptions): Promise<void>;
         /**
-         * Event handler for the toolcancel event.
+         * @deprecated Use `window.toolManager.waitForToolsUntil()` instead.
          */
-        ontoolcancel: ((this: ModelContext, ev: ToolCancelEvent) => any) | null;
+        waitForToolsUntil?(promise: Promise<any>): void;
+        /**
+         * @deprecated Use `Tool.execute()` instead.
+         */
+        executeTool?(tool: Tool, inputObject?: object, options?: ModelContextExecuteToolOptions): Promise<string>;
+        /**
+         * @deprecated Use `window.toolManager.ontoolactivated` instead.
+         */
+        ontoolactivated?: ((this: ModelContext, ev: ToolActivatedEvent) => any) | null;
+        /**
+         * @deprecated Use `window.toolManager.ontoolcancel` instead.
+         */
+        ontoolcancel?: ((this: ModelContext, ev: ToolCancelEvent) => any) | null;
 
         addEventListener<K extends keyof ModelContextEventMap>(type: K, listener: (this: ModelContext, ev: ModelContextEventMap[K]) => any, options?: boolean | AddEventListenerOptions): void;
         addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
@@ -321,6 +432,14 @@ interface Document {
     readonly modelContext?: WebMCP.ModelContext;
 }
 
+interface Window {
+    /**
+     * The tool manager for the current document.
+     * May be undefined if the browser doesn't support `ToolManager`.
+     */
+    readonly toolManager?: WebMCP.ToolManager;
+}
+
 interface ToolActivatedEventInit extends EventInit {
     /**
      * The name of the tool whose execution has started.
@@ -329,7 +448,7 @@ interface ToolActivatedEventInit extends EventInit {
 }
 
 /**
- * The event dispatched at a `ModelContext` object when the execution of a tool begins.
+ * The event dispatched at a `ToolManager` object when the execution of a tool begins.
  */
 interface ToolActivatedEvent extends Event {
     /**
@@ -351,7 +470,7 @@ interface ToolCancelEventInit extends EventInit {
 }
 
 /**
- * The event dispatched at a `ModelContext` object when the execution of a tool is cancelled.
+ * The event dispatched at a `ToolManager` object when the execution of a tool is cancelled.
  */
 interface ToolCancelEvent extends Event {
     /**
