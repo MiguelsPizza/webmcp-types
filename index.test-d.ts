@@ -462,6 +462,14 @@ test('keeps the registration options of the deprecated modelContext', () => {
         description: 'Passes its options as a second argument.',
         execute: () => null,
     }, { signal: new AbortController().signal, exposedTo: ['https://example.com'] });
+    void document.modelContext?.registerTool({
+        name: 'new-option-name',
+        description: 'Uses an option that only window.toolManager reads.',
+        execute: () => null,
+    }, {
+        // @ts-expect-error exposedToOrigins is a member of ToolManagerTool.
+        exposedToOrigins: ['https://example.com'],
+    });
 
     expectTypeOf<WebMCP.ModelContextRegisterToolOptions>().toEqualTypeOf<{
         signal?: AbortSignal;
@@ -586,6 +594,13 @@ test('rejects annotation hints outside their enums', () => {
             // @ts-expect-error readOnlyHint was replaced by effectHint.
             annotations: { readOnlyHint: true },
         },
+        execute: () => null,
+    });
+    void document.modelContext?.registerTool({
+        name: 'enum-hint',
+        description: 'Uses a hint that only window.toolManager reads.',
+        // @ts-expect-error document.modelContext only knows the boolean hints.
+        annotations: { effectHint: 'none' },
         execute: () => null,
     });
 });

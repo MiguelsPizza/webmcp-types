@@ -188,6 +188,7 @@ namespace WebMCP {
 
     /**
      * Metadata about the behavior of a tool registered with the model context.
+     * Chrome versions with the enum hints ignore it: `document.modelContext.registerTool()` no longer reads `annotations`, and `Tool.annotations` is `null` for its tools.
      * @deprecated Use `ToolAnnotations` with `window.toolManager.registerTool()` instead.
      */
     interface ModelContextToolAnnotations {
@@ -507,8 +508,9 @@ interface Tool {
     readonly origin: string;
     /**
      * Metadata about the tool's behavior, matching `NaturalLanguageProperties.annotations`, or `null` if the tool was registered without any.
+     * A tool registered with `document.modelContext` has the boolean hints of `ModelContextTool.annotations` in Chrome versions that still read them, and `null` in newer ones.
      */
-    // TODO: Remove `ModelContextToolAnnotations` together with `ModelContext`. Only tools registered with `document.modelContext` have the boolean hints.
+    // TODO: Remove `ModelContextToolAnnotations` together with `ModelContext`.
     readonly annotations: (WebMCP.ToolAnnotations & WebMCP.ModelContextToolAnnotations) | null;
     /**
      * Executes the tool on the document it was registered on.
